@@ -229,7 +229,7 @@ export function musicStatus() {
 // Original loops in the style of 1990s computer demos and corporate training tapes, played by the
 // app itself on a drum machine and a few synths. Each dancer can have its own theme:
 //   funk   mid-tempo, bouncy synth-funk with bright keyboard stabs
-//   house  a little faster and heavier, with a pulsing bass
+//   house  a little faster and heavier, with a pulsing bass; a whole song
 //   drive  a punchy four-on-the-floor beat with rhythmic chords and a big bass groove
 // "More disco" adds a high melody, then more percussion and a busy arpeggio.
 
@@ -256,31 +256,27 @@ const THEMES = {
     bassSound: { type: 'sawtooth', cutoff: 700, q: 6 },
     stabs: [3, 6, 11], stabSound: { type: 'square', cutoff: 2200, detune: 5, volume: 0.05 },
     lead: { 0: { 0: 81, 3: 81, 6: 84 }, 1: { 0: 83, 3: 81, 6: 76 }, 2: { 0: 81, 3: 81, 6: 84 }, 3: { 0: 86, 4: 83, 8: 79 } },
-    // This one is a whole song, about two and a half minutes, then it starts over. Each part says
-    // how many bars it lasts and what plays: drums (kick, snare, hats), bass, stabs, lead, arp
-    // (the fast run of notes), pad (long soft chords) and roll (the drum roll of a build-up).
+    // The answer at the end of every second phrase: D, D, E over the G chord, leading back home.
+    answer: { 0: 86, 3: 86, 6: 88 },
+    // This one is a whole song, almost three minutes, then it starts over. It stays on the same four
+    // chords and the same sounds all the way through; the parts only add and take away instruments.
+    // Each part says how many bars it lasts and what plays: drums (kick, snare, hats), bass, stabs,
+    // lead, pad (long soft chords) and roll (the drum roll of a build-up). `answer` ends every second
+    // phrase of the melody differently.
     song: [
       { bars: 4, play: 'kick hats' },
       { bars: 4, play: 'kick hats bass' },
       { bars: 8, play: 'kick snare hats bass stabs' },
       { bars: 8, play: 'kick snare hats bass stabs lead' },
       { bars: 4, play: 'hats bass pad roll' },
-      { bars: 16, play: 'kick snare hats bass stabs lead arp', chorus: true },
-      { bars: 8, play: 'pad lead bass', half: true },
+      { bars: 16, play: 'kick snare hats bass stabs lead', answer: true },
+      { bars: 8, play: 'hats bass stabs pad' },
       { bars: 4, play: 'hats bass pad roll' },
-      { bars: 16, play: 'kick snare hats bass stabs lead arp pad', chorus: true },
+      { bars: 16, play: 'kick snare hats bass stabs lead', answer: true },
+      { bars: 8, play: 'kick snare hats bass stabs' },
       { bars: 4, play: 'kick hats bass stabs' },
       { bars: 4, play: 'kick hats', last: true },
     ],
-    // The chorus: F, G, A minor, A minor, then F, G, C, E, with its own melody over eight bars.
-    chorusBars: [
-      { bass: 29, tones: [57, 60, 65] }, { bass: 31, tones: [55, 59, 62] }, { bass: 33, tones: [57, 60, 64] }, { bass: 33, tones: [57, 60, 64] },
-      { bass: 29, tones: [57, 60, 65] }, { bass: 31, tones: [55, 59, 62] }, { bass: 36, tones: [55, 60, 64] }, { bass: 28, tones: [56, 59, 64] },
-    ],
-    chorusLead: {
-      0: { 0: 84, 4: 81, 8: 77, 12: 81 }, 1: { 0: 83, 4: 79, 8: 74, 12: 79 }, 2: { 0: 81, 3: 84, 6: 88, 10: 84 }, 3: { 0: 81, 8: 76 },
-      4: { 0: 84, 4: 81, 8: 77, 12: 81 }, 5: { 0: 83, 4: 86, 8: 91, 12: 86 }, 6: { 0: 88, 3: 84, 6: 79, 10: 84 }, 7: { 0: 83, 4: 80, 8: 76, 12: 80 },
-    },
   },
   drive: {
     tempo: 122,
@@ -352,8 +348,7 @@ function scheduleStep(step, time) {
   const barNumber = Math.floor(step / 16);
   const part = partAt(barNumber);
   const on = name => !part || part.plays.has(name);
-  const bars = part?.chorus ? theme.chorusBars : theme.bars;
-  const bar = bars[(part ? part.at : barNumber) % bars.length];
+  const bar = theme.bars[(part ? part.at : barNumber) % theme.bars.length];
 
   // the drum machine
   if (on('kick') && theme.kick.includes(inBar) && !(part?.last && part.at === part.bars - 1 && inBar > 0)) {
@@ -378,16 +373,16 @@ function scheduleStep(step, time) {
   // long soft chords
   if (part?.plays.has('pad') && inBar === 0) synth(bar.tones.map(note => note + 12), time, STEP * 15.5, { volume: 0.035, cutoff: 2600, attack: 0.12, detune: 8 });
 
-  const bassNote = part?.half ? (inBar === 0 ? [0, 6] : null) : theme.bass[inBar];
+  const bassNote = theme.bass[inBar];
   if (on('bass') && bassNote) synth(bar.bass + bassNote[0], time, STEP * bassNote[1], { ...theme.bassSound, volume: 0.22, cutoffTo: 180 });
 
   // bright keyboard stabs
   if (on('stabs') && theme.stabs.includes(inBar)) synth(bar.tones, time, STEP * 0.9, { ...theme.stabSound, attack: 0.004 });
 
   // "More disco": first the high melody, then more percussion and a busy arpeggio
-  const note = part?.chorus ? theme.chorusLead[part.at % 8]?.[inBar] : theme.lead[(part ? part.at : barNumber) % 4]?.[inBar];
+  const answering = part?.answer && part.at % 8 === 7;
+  const note = answering ? theme.answer[inBar] : theme.lead[(part ? part.at : barNumber) % 4]?.[inBar];
   if ((part ? part.plays.has('lead') || discoLevel >= 2 : discoLevel >= 2) && note) synth(note, time, STEP * 1.8, { type: 'square', volume: 0.075, cutoff: 4200, cutoffTo: 1600, q: 1.2 });
-  if (part?.plays.has('arp') && discoLevel < 3) synth(bar.tones[inBar % bar.tones.length] + 12 + (inBar % 8 >= 4 ? 12 : 0), time, STEP * 0.6, { type: 'triangle', volume: 0.04, cutoff: 5000 });
   if (discoLevel >= 3) {
     synth(bar.tones[inBar % bar.tones.length] + 12 + (inBar % 8 >= 4 ? 12 : 0), time, STEP * 0.6, { type: 'triangle', volume: 0.05, cutoff: 5000 });
     if (inBar % 4 === 2) { tone(800, time, 0.07, { type: 'square', volume: 0.05, to: musicGain }); tone(540, time, 0.07, { type: 'square', volume: 0.04, to: musicGain }); }
